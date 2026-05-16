@@ -322,13 +322,13 @@ class ServerManager:
                 args += [flag, val]
 
         spec_type = c.get("spec_type", "none")
-        if spec_type == "mtp":
+        if spec_type and spec_type != "none":
             args += [
-                "--spec-type", "mtp",
+                "--spec-type", spec_type,
                 "--spec-draft-n-max", s("spec_draft_n_max", "2"),
             ]
         snmin = c.get("spec_draft_n_min", 1)
-        if snmin != 1 and spec_type == "mtp":
+        if snmin != 1 and spec_type and spec_type != "none":
             args += ["--spec-draft-n-min", str(snmin)]
         draft_model = c.get("model_draft", "").strip()
         if draft_model:

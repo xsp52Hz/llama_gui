@@ -351,7 +351,10 @@ class ParamsTab(ttk.Frame):
 
     def _section_speculative(self, p):
         row = self._heading(p, "sect_speculative", 77)
-        self._combo(p, "lbl_spec_type", "spec_type", row, ["none", "mtp"], "tip_spec_type")
+        self._combo(p, "lbl_spec_type", "spec_type", row,
+                     ["none", "draft-simple", "draft-eagle3", "draft-mtp",
+                      "ngram-simple", "ngram-map-k", "ngram-map-k4v",
+                      "ngram-mod", "ngram-cache"], "tip_spec_type")
         row += 1
         self._spin(p, "lbl_draft_n_max", "spec_draft_n_max", row, 1, 16, "tip_draft_n_max")
         row += 1
