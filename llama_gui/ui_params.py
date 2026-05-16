@@ -3,13 +3,14 @@ Parameters tab: all server configuration organized into collapsible sections.
 Bilingual — every label/tooltip updates on language toggle.
 """
 
+import os
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from typing import Callable
 
 from llama_gui.locale import L, Locale
-from llama_gui.server_manager import list_available_devices
+from llama_gui.server_manager import list_available_devices, scan_gguf_files
 from llama_gui.tooltip import ToolTip
 
 
@@ -209,9 +210,42 @@ class ParamsTab(ttk.Frame):
         row += 1
         self._check(p, "lbl_autoload", "autoload_models", row, "tip_autoload")
         row += 1
-        self._file(p, "lbl_mmproj_path", "mmproj_path", row,
-                    "tip_mmproj_path", "params_select_mmproj",
-                    [("params_filetype_ggufs", "*.gguf"), ("params_filetype_all", "*.*")])
+        # mmproj — combobox with browse + scan
+        self._lbl(p, "lbl_mmproj_path", row, 0)
+        mmproj_var = tk.StringVar(value=str(self.config.get("mmproj_path", "")))
+        mmproj_combo = ttk.Combobox(p, textvariable=mmproj_var, width=36)
+        mmproj_combo.grid(row=row, column=1, sticky=tk.W, padx=5)
+        mmproj_var.trace_add("write",
+            lambda *a, k="mmproj_path", v=mmproj_var: self._set(k, v.get()))
+        ToolTip(mmproj_combo, "tip_mmproj_path")
+
+        def _browse_mmproj():
+            path = filedialog.askopenfilename(
+                title=L("params_select_mmproj"),
+                filetypes=[(L("params_filetype_ggufs"), "*.gguf"), (L("params_filetype_all"), "*.*")])
+            if path:
+                mmproj_var.set(path)
+
+        browse_btn = ttk.Button(p, text=L("params_browse"), command=_browse_mmproj, width=6)
+        browse_btn.grid(row=row, column=2, sticky=tk.W)
+        self._reg(browse_btn, "params_browse")
+
+        def _scan_mmproj():
+            md = self.config.get("models_dir", "").strip()
+            if not md or not os.path.isdir(md):
+                cur = mmproj_var.get().strip()
+                if cur:
+                    md = os.path.dirname(cur)
+            files = scan_gguf_files(md, pattern="mmproj") if md else []
+            if files:
+                mmproj_combo["values"] = files
+                mmproj_combo["height"] = min(12, len(files))
+            elif md:
+                messagebox.showinfo(L("scan_devices_title"), L("no_models_available"))
+
+        scan_btn = ttk.Button(p, text=L("params_scan_devices"), command=_scan_mmproj, width=8)
+        scan_btn.grid(row=row, column=3, sticky=tk.W)
+        self._reg(scan_btn, "params_scan_devices")
         row += 1
         self._spin(p, "lbl_server_port", "server_port", row, 1024, 65535, "tip_server_port")
         row += 1

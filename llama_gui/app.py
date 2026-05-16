@@ -9,7 +9,7 @@ from tkinter import ttk, messagebox
 import threading
 
 from llama_gui.config import load_config, save_config
-from llama_gui.server_manager import ServerManager
+from llama_gui.server_manager import ServerManager, scan_gguf_files
 from llama_gui.api_client import ChatAPIClient
 from llama_gui.ui_chat import ChatTab
 from llama_gui.ui_params import ParamsTab
@@ -120,8 +120,12 @@ class LlamaGUI:
         model_lbl.pack(side=tk.LEFT)
         self._reg(model_lbl, "model_label")
         self._model_var = tk.StringVar(value=self.config.get("model_path", ""))
-        ttk.Entry(top, textvariable=self._model_var, width=36).pack(
-            side=tk.LEFT, padx=2)
+        self._model_combo = ttk.Combobox(top, textvariable=self._model_var, width=32)
+        self._model_combo.pack(side=tk.LEFT, padx=2)
+        scan_btn = ttk.Button(top, text=L("params_scan_devices"),
+            command=self._scan_model_files, width=8)
+        scan_btn.pack(side=tk.LEFT, padx=(0, 8))
+        self._reg(scan_btn, "params_scan_devices")
 
         port_lbl = ttk.Label(top, text=L("port_label"))
         port_lbl.pack(side=tk.LEFT, padx=(8, 0))
@@ -167,6 +171,9 @@ class LlamaGUI:
 
         # Hide model management initially (shown in router mode only)
         self._hide_model_management()
+
+        # Auto-populate model combobox from models_dir
+        self._scan_model_files(silent=True)
 
     def _apply_tab_labels(self):
         self._nb.tab(0, text=L("tab_chat"))
@@ -277,6 +284,20 @@ class LlamaGUI:
                 f"http://{host}:{port}",
                 api_key=self.config.get("api_key", ""),
             )
+
+    def _scan_model_files(self, silent: bool = False):
+        """Populate the model_path combobox with GGUF files from models_dir."""
+        md = self.config.get("models_dir", "").strip()
+        if not md or not os.path.isdir(md):
+            cur = self._model_var.get().strip()
+            if cur:
+                md = os.path.dirname(cur)
+        files = scan_gguf_files(md) if md else []
+        if files:
+            self._model_combo["values"] = files
+            self._model_combo["height"] = min(16, len(files))
+        elif md and not silent:
+            messagebox.showinfo(L("scan_devices_title"), L("no_models_available"))
 
     # ── Model management (router mode) ───────────────────────────
 

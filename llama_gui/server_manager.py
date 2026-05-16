@@ -388,6 +388,28 @@ class ServerManager:
             pass
 
 
+def scan_gguf_files(base_dir: str, pattern: str = "", max_depth: int = 4) -> list[str]:
+    """Scan base_dir recursively for GGUF files, optionally matching pattern.
+
+    Returns absolute file paths, sorted alphabetically.
+    pattern can be a substring to filter filenames (e.g. 'mmproj').
+    """
+    results: list[str] = []
+    if not base_dir or not os.path.isdir(base_dir):
+        return results
+    for root, dirs, files in os.walk(base_dir):
+        rel = os.path.relpath(root, base_dir)
+        depth = 0 if rel == "." else rel.count(os.sep) + 1
+        if depth >= max_depth:
+            dirs[:] = []
+        for f in files:
+            if f.endswith(".gguf"):
+                if not pattern or pattern.lower() in f.lower():
+                    results.append(os.path.join(root, f))
+    results.sort()
+    return results
+
+
 def list_available_devices(server_path: str) -> list[str] | None:
     """Run llama-server --list-devices and return parsed device identifiers.
 
