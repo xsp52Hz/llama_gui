@@ -202,9 +202,42 @@ class ParamsTab(ttk.Frame):
                     "tip_server_path", "params_select_exe",
                     [("params_filetype_exe", "*.exe"), ("params_filetype_all", "*.*")])
         row += 1
-        self._file(p, "lbl_model_path", "model_path", row,
-                    "tip_model_path", "params_select_model",
-                    [("params_filetype_gguf", "*.gguf"), ("params_filetype_all", "*.*")])
+        # Model path — combobox with browse + scan
+        self._lbl(p, "lbl_model_path", row, 0)
+        mp_var = tk.StringVar(value=str(self.config.get("model_path", "")))
+        mp_combo = ttk.Combobox(p, textvariable=mp_var, width=36)
+        mp_combo.grid(row=row, column=1, sticky=tk.W, padx=5)
+        mp_var.trace_add("write",
+            lambda *a, k="model_path", v=mp_var: self._set(k, v.get()))
+        ToolTip(mp_combo, "tip_model_path")
+
+        def _browse_model():
+            path = filedialog.askopenfilename(
+                title=L("params_select_model"),
+                filetypes=[(L("params_filetype_gguf"), "*.gguf"), (L("params_filetype_all"), "*.*")])
+            if path:
+                mp_var.set(path)
+
+        btn1 = ttk.Button(p, text=L("params_browse"), command=_browse_model, width=6)
+        btn1.grid(row=row, column=2, sticky=tk.W)
+        self._reg(btn1, "params_browse")
+
+        def _scan_model():
+            md = self.config.get("models_dir", "").strip()
+            if not md or not os.path.isdir(md):
+                cur = mp_var.get().strip()
+                if cur:
+                    md = os.path.dirname(cur)
+            files = scan_gguf_files(md) if md else []
+            if files:
+                mp_combo["values"] = files
+                mp_combo["height"] = min(16, len(files))
+            elif md:
+                messagebox.showinfo(L("scan_devices_title"), L("no_models_available"))
+
+        btn2 = ttk.Button(p, text=L("params_scan_devices"), command=_scan_model, width=8)
+        btn2.grid(row=row, column=3, sticky=tk.W)
+        self._reg(btn2, "params_scan_devices")
         row += 1
         self._dir(p, "lbl_models_dir", "models_dir", row, "tip_models_dir")
         row += 1
