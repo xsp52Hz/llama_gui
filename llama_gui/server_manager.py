@@ -38,8 +38,7 @@ class ServerManager:
     @property
     def is_router_mode(self) -> bool:
         md = self.config.get("models_dir", "").strip()
-        mp = self.config.get("model_path", "").strip()
-        return bool(md and os.path.isdir(md) and not mp)
+        return bool(md and os.path.isdir(md))
 
     @property
     def log_text(self) -> str:
@@ -193,10 +192,10 @@ class ServerManager:
             "--no-webui",
         ]
 
-        # Router mode vs single-model mode
+        # Router mode takes priority when models_dir is set
         model_path = c.get("model_path", "").strip()
         models_dir = c.get("models_dir", "").strip()
-        if models_dir and os.path.isdir(models_dir) and not model_path:
+        if models_dir and os.path.isdir(models_dir):
             args += ["--models-dir", models_dir]
             if not c.get("autoload_models", True):
                 args.append("--no-models-autoload")
