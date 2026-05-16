@@ -220,26 +220,46 @@ class LlamaGUI:
                 messagebox.showerror(L("config_title"),
                     f"{L('err_server_start')}{log[-2000:]}")
 
-    def _stop_server(self):
-        if self.server:
+    def _stop_server(self, on_done=None):
+        server = self.server
+        self.server = None
+
+        if server:
             self._stop_generation()
-            self.server.stop()
-            self.server = None
         self._hide_model_management()
         self._loaded_models.clear()
         self._available_models.clear()
         self._model_op_pending = False
         self.log_tab.clear_server()
+
+        self._start_btn.config(state=tk.DISABLED)
+        self._stop_btn.config(state=tk.DISABLED)
+        self._server_status_var.set(L("server_stopping"))
+        self._server_status_lbl.configure(foreground="#cc8800")
+        self.chat_tab.update_status(L("server_stopping"))
+
+        if server is None:
+            self._on_server_stopped(on_done)
+            return
+
+        def _do_stop():
+            server.stop()
+            self.root.after(0, lambda: self._on_server_stopped(on_done))
+
+        threading.Thread(target=_do_stop, daemon=True).start()
+
+    def _on_server_stopped(self, on_done=None):
         self._server_status_var.set(L("server_stopped"))
         self._server_status_lbl.configure(foreground="#cc0000")
         self._start_btn.config(state=tk.NORMAL)
         self._stop_btn.config(state=tk.DISABLED)
         self.chat_tab.update_status(L("server_stopped_status"))
+        if on_done:
+            on_done()
 
     def _restart_server(self):
         self._save_config()
-        self._stop_server()
-        self._start_server()
+        self._stop_server(on_done=self._start_server)
 
     def _on_server_status(self, text: str):
         self.root.after(0, lambda: self.chat_tab.update_status(text))
@@ -616,7 +636,10 @@ class LlamaGUI:
 
     def _on_close(self):
         self._save_config()
-        self._stop_server()
+        self._stop_generation()
+        if self.server:
+            self.server.stop()
+            self.server = None
         self.root.destroy()
 
 

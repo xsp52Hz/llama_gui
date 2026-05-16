@@ -27,6 +27,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "model_unloaded":         {"zh": "已卸载: {}",                 "en": "Unloaded: {}"},
     "loading_model_list":     {"zh": "获取模型列表中...",          "en": "Fetching model list..."},
     "server_stopped":        {"zh": "服务器: 已停止",              "en": "Server: Stopped"},
+    "server_stopping":       {"zh": "服务器: 正在停止...",         "en": "Server: Stopping..."},
     "server_starting":       {"zh": "服务器: 启动中...",           "en": "Server: Starting..."},
     "server_running":        {"zh": "服务器: 运行中 {}",            "en": "Server: Running on {}"},
     "server_failed":         {"zh": "服务器: 启动失败",            "en": "Server: Failed to start"},
