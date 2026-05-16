@@ -129,6 +129,93 @@ class ChatAPIClient:
 
         return final
 
+    # ── model management ────────────────────────────────────────
+
+    def list_models(self, on_error: Callable[[str], None] | None = None) -> dict | None:
+        import requests
+        headers = {}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            resp = requests.get(
+                f"{self.base_url}/v1/models",
+                headers=headers,
+                timeout=10,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.exceptions.ConnectionError:
+            if on_error:
+                on_error("Cannot connect to server. Is it running?")
+            return None
+        except requests.exceptions.HTTPError as e:
+            if on_error:
+                detail = ""
+                try:
+                    detail = e.response.text[:500]
+                except Exception:
+                    pass
+                on_error(f"Server error {e.response.status_code}: {detail}")
+            return None
+
+    def load_model(self, model_name: str,
+                   on_error: Callable[[str], None] | None = None) -> dict | None:
+        import requests
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            resp = requests.post(
+                f"{self.base_url}/models/load",
+                json={"model": model_name},
+                headers=headers,
+                timeout=(10, 60),
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.exceptions.ConnectionError:
+            if on_error:
+                on_error("Cannot connect to server. Is it running?")
+            return None
+        except requests.exceptions.HTTPError as e:
+            if on_error:
+                detail = ""
+                try:
+                    detail = e.response.text[:500]
+                except Exception:
+                    pass
+                on_error(f"Load failed: {detail}")
+            return None
+
+    def unload_model(self, model_name: str,
+                     on_error: Callable[[str], None] | None = None) -> dict | None:
+        import requests
+        headers = {"Content-Type": "application/json"}
+        if self.api_key:
+            headers["Authorization"] = f"Bearer {self.api_key}"
+        try:
+            resp = requests.post(
+                f"{self.base_url}/models/unload",
+                json={"model": model_name},
+                headers=headers,
+                timeout=10,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except requests.exceptions.ConnectionError:
+            if on_error:
+                on_error("Cannot connect to server. Is it running?")
+            return None
+        except requests.exceptions.HTTPError as e:
+            if on_error:
+                detail = ""
+                try:
+                    detail = e.response.text[:500]
+                except Exception:
+                    pass
+                on_error(f"Unload failed: {detail}")
+            return None
+
     # ── image helpers ───────────────────────────────────────────
 
     @staticmethod

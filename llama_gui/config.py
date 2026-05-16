@@ -111,6 +111,10 @@ DEFAULTS = {
     "context_shift": True,
     "no_cache_idle_slots": False,
 
+    # --- router mode ---
+    "models_dir": "",
+    "autoload_models": True,
+
     # --- model loading ---
     "model_url": "",
     "hf_repo": "",

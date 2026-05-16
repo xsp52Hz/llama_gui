@@ -112,6 +112,25 @@ class ParamsTab(ttk.Frame):
         if tip_key:
             ToolTip(e, tip_key)
 
+    def _dir(self, p, label_key, key, row, tip_key=""):
+        self._lbl(p, label_key, row, 0)
+        var = tk.StringVar(value=str(self.config.get(key, "")))
+        e = ttk.Entry(p, textvariable=var, width=40)
+        e.grid(row=row, column=1, sticky=tk.W, padx=5)
+
+        def _browse():
+            path = filedialog.askdirectory(title=L(label_key))
+            if path:
+                var.set(path)
+                self._set(key, path)
+
+        btn = ttk.Button(p, text=L("params_browse"), command=_browse, width=6)
+        btn.grid(row=row, column=2, sticky=tk.W)
+        self._reg(btn, "params_browse")
+        var.trace_add("write", lambda *a, k=key, v=var: self._set(k, v.get()))
+        if tip_key:
+            ToolTip(e, tip_key)
+
     def _check(self, p, label_key, key, row, tip_key=""):
         var = tk.BooleanVar(value=bool(self.config.get(key, False)))
         cb = ttk.Checkbutton(p, text=L(label_key), variable=var,
@@ -183,6 +202,10 @@ class ParamsTab(ttk.Frame):
         self._file(p, "lbl_model_path", "model_path", row,
                     "tip_model_path", "params_select_model",
                     [("params_filetype_gguf", "*.gguf"), ("params_filetype_all", "*.*")])
+        row += 1
+        self._dir(p, "lbl_models_dir", "models_dir", row, "tip_models_dir")
+        row += 1
+        self._check(p, "lbl_autoload", "autoload_models", row, "tip_autoload")
         row += 1
         self._file(p, "lbl_mmproj_path", "mmproj_path", row,
                     "tip_mmproj_path", "params_select_mmproj",

@@ -3,6 +3,7 @@ Main LlamaGUI application: server lifecycle + chat UI + OpenAI-compatible API.
 Bilingual Chinese/English with one-click toggle.
 """
 
+import os
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
@@ -31,6 +32,10 @@ class LlamaGUI:
         self._current_content = ""
         self._current_reasoning = ""
         self._current_tool_calls: list[dict] = []
+        self._model_mgmt_visible = False
+        self._available_models: list[str] = []
+        self._loaded_models: list[str] = []
+        self._model_op_pending = False
         self._l10n: list = []
 
         self._build_ui()
@@ -81,6 +86,36 @@ class LlamaGUI:
         # Spacer
         ttk.Label(top, text="  ").pack(side=tk.LEFT)
 
+        # ── Model management (router mode, hidden by default) ──
+        self._model_mgmt_sep = ttk.Separator(top, orient=tk.VERTICAL)
+
+        self._model_mgmt_frame = ttk.Frame(top)
+
+        self._model_status_var = tk.StringVar(value="")
+        self._model_status_lbl = ttk.Label(self._model_mgmt_frame,
+            textvariable=self._model_status_var, foreground="#666666")
+        self._model_status_lbl.pack(side=tk.LEFT, padx=2)
+
+        self._model_selector_var = tk.StringVar()
+        self._model_selector = ttk.Combobox(self._model_mgmt_frame,
+            textvariable=self._model_selector_var, state="readonly", width=28)
+        self._model_selector.pack(side=tk.LEFT, padx=2)
+
+        self._load_model_btn = ttk.Button(self._model_mgmt_frame,
+            text=L("load_model_btn"), command=self._load_model, width=10)
+        self._load_model_btn.pack(side=tk.LEFT, padx=1)
+        self._reg(self._load_model_btn, "load_model_btn")
+
+        self._unload_model_btn = ttk.Button(self._model_mgmt_frame,
+            text=L("unload_model_btn"), command=self._unload_model, width=10)
+        self._unload_model_btn.pack(side=tk.LEFT, padx=1)
+        self._reg(self._unload_model_btn, "unload_model_btn")
+
+        self._refresh_models_btn = ttk.Button(self._model_mgmt_frame,
+            text=L("refresh_models_btn"), command=self._refresh_models, width=8)
+        self._refresh_models_btn.pack(side=tk.LEFT, padx=1)
+        self._reg(self._refresh_models_btn, "refresh_models_btn")
+
         model_lbl = ttk.Label(top, text=L("model_label"))
         model_lbl.pack(side=tk.LEFT)
         self._reg(model_lbl, "model_label")
@@ -130,6 +165,9 @@ class LlamaGUI:
         self._nb = nb
         Locale.listen(self._apply_tab_labels)
 
+        # Hide model management initially (shown in router mode only)
+        self._hide_model_management()
+
     def _apply_tab_labels(self):
         self._nb.tab(0, text=L("tab_chat"))
         self._nb.tab(1, text=L("tab_params"))
@@ -168,6 +206,11 @@ class LlamaGUI:
             self._update_api_client()
             self.chat_tab.update_status(L("connected_status", self.server.api_url))
             self.log_tab.set_server(self.server)
+            if self.server.is_router_mode:
+                self._show_model_management()
+                self.root.after(500, self._refresh_models)
+            else:
+                self._hide_model_management()
         else:
             self._server_status_var.set(L("server_failed"))
             self._start_btn.config(state=tk.NORMAL)
@@ -182,6 +225,10 @@ class LlamaGUI:
             self._stop_generation()
             self.server.stop()
             self.server = None
+        self._hide_model_management()
+        self._loaded_models.clear()
+        self._available_models.clear()
+        self._model_op_pending = False
         self.log_tab.clear_server()
         self._server_status_var.set(L("server_stopped"))
         self._server_status_lbl.configure(foreground="#cc0000")
@@ -210,6 +257,142 @@ class LlamaGUI:
                 f"http://{host}:{port}",
                 api_key=self.config.get("api_key", ""),
             )
+
+    # ── Model management (router mode) ───────────────────────────
+
+    def _show_model_management(self):
+        if self._model_mgmt_visible:
+            return
+        self._model_mgmt_sep.pack(side=tk.LEFT, fill=tk.Y, padx=5)
+        self._model_mgmt_frame.pack(side=tk.LEFT, padx=2)
+        self._model_mgmt_visible = True
+
+    def _hide_model_management(self):
+        if not self._model_mgmt_visible:
+            return
+        self._model_mgmt_sep.pack_forget()
+        self._model_mgmt_frame.pack_forget()
+        self._model_mgmt_visible = False
+
+    def _set_model_controls_state(self, state: str):
+        self._model_selector.config(state=state)
+        self._load_model_btn.config(state=state)
+        self._unload_model_btn.config(state=state)
+        self._refresh_models_btn.config(state=state)
+
+    def _load_model(self):
+        if not self.server or not self.server.is_ready or self._model_op_pending:
+            return
+        model_name = self._model_selector_var.get().strip()
+        if not model_name:
+            messagebox.showwarning(L("config_title"), L("err_no_model_selected"))
+            return
+        if model_name in self._loaded_models:
+            messagebox.showinfo(L("config_title"), L("model_loaded", model_name))
+            return
+
+        self._model_op_pending = True
+        self._set_model_controls_state(tk.DISABLED)
+        self._model_status_var.set(L("loading_model", model_name))
+        self._model_status_lbl.configure(foreground="#cc8800")
+
+        def _do_load():
+            result = self.api.load_model(model_name)
+            self.root.after(0, lambda: self._on_model_loaded(model_name, result))
+
+        threading.Thread(target=_do_load, daemon=True).start()
+
+    def _on_model_loaded(self, model_name: str, result: dict | None):
+        self._model_op_pending = False
+        self._set_model_controls_state(tk.NORMAL)
+        if result is not None:
+            self._loaded_models.append(model_name)
+            self._model_status_var.set(L("model_loaded", model_name))
+            self._model_status_lbl.configure(foreground="#006600")
+            self._refresh_models()
+        else:
+            self._model_status_var.set(L("model_load_failed", model_name))
+            self._model_status_lbl.configure(foreground="#cc0000")
+
+    def _unload_model(self):
+        if not self.server or not self.server.is_ready or self._model_op_pending:
+            return
+        model_name = self._model_selector_var.get().strip()
+        if not model_name:
+            messagebox.showwarning(L("config_title"), L("err_no_model_selected"))
+            return
+        if model_name not in self._loaded_models:
+            messagebox.showinfo(L("config_title"), L("no_model_loaded"))
+            return
+
+        self._model_op_pending = True
+        self._set_model_controls_state(tk.DISABLED)
+        self._model_status_var.set(L("unloading_model", model_name))
+        self._model_status_lbl.configure(foreground="#cc8800")
+
+        def _do_unload():
+            result = self.api.unload_model(model_name)
+            self.root.after(0, lambda: self._on_model_unloaded(model_name, result))
+
+        threading.Thread(target=_do_unload, daemon=True).start()
+
+    def _on_model_unloaded(self, model_name: str, result: dict | None):
+        self._model_op_pending = False
+        self._set_model_controls_state(tk.NORMAL)
+        if result is not None:
+            if model_name in self._loaded_models:
+                self._loaded_models.remove(model_name)
+            self._model_status_var.set(L("model_unloaded", model_name))
+            self._model_status_lbl.configure(foreground="#006600")
+            self._refresh_models()
+        else:
+            self._model_status_var.set(L("model_unload_failed", model_name))
+            self._model_status_lbl.configure(foreground="#cc0000")
+
+    def _refresh_models(self):
+        if not self.server or not self.server.is_ready:
+            return
+
+        def _do_refresh():
+            result = self.api.list_models()
+            self.root.after(0, lambda: self._on_models_listed(result))
+
+        threading.Thread(target=_do_refresh, daemon=True).start()
+
+    def _on_models_listed(self, result: dict | None):
+        models: list[str] = []
+        loaded: list[str] = []
+        if result and "data" in result:
+            for m in result["data"]:
+                mid = m.get("id", "")
+                name = mid.split("/")[-1] if "/" in mid else mid
+                if name:
+                    models.append(name)
+                    status = m.get("status", "").lower()
+                    if status == "loaded" or m.get("loaded", False):
+                        loaded.append(name)
+
+        if not models:
+            md = self.config.get("models_dir", "").strip()
+            if md and os.path.isdir(md):
+                import os as _os
+                for f in sorted(_os.listdir(md)):
+                    if f.endswith(".gguf"):
+                        models.append(f)
+
+        self._available_models = models
+        self._loaded_models = loaded
+        self._model_selector["values"] = models
+
+        if loaded:
+            self._model_status_var.set(L("model_loaded", ", ".join(loaded)))
+            self._model_status_lbl.configure(foreground="#006600")
+        elif models:
+            self._model_status_var.set(L("no_model_loaded"))
+            self._model_status_lbl.configure(foreground="#666666")
+        else:
+            self._model_status_var.set(L("no_models_available"))
+            self._model_status_lbl.configure(foreground="#cc0000")
 
     # ── Chat ────────────────────────────────────────────────────
 

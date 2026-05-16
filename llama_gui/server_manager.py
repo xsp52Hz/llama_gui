@@ -36,6 +36,12 @@ class ServerManager:
         return f"http://{host}:{port}"
 
     @property
+    def is_router_mode(self) -> bool:
+        md = self.config.get("models_dir", "").strip()
+        mp = self.config.get("model_path", "").strip()
+        return bool(md and os.path.isdir(md) and not mp)
+
+    @property
     def log_text(self) -> str:
         return "\n".join(self._log_lines[-200:])
 
@@ -55,12 +61,13 @@ class ServerManager:
             self._log_lines.append(L("log_bin_not_found", server_bin))
             return False
 
-        model_path = self.config.get("model_path", "")
-        if not model_path or not os.path.isfile(model_path):
-            msg = L("err_model_not_found", model_path)
-            self._on_status(msg)
-            self._log_lines.append(L("log_model_not_found", model_path))
-            return False
+        if not self.is_router_mode:
+            model_path = self.config.get("model_path", "")
+            if not model_path or not os.path.isfile(model_path):
+                msg = L("err_model_not_found", model_path)
+                self._on_status(msg)
+                self._log_lines.append(L("log_model_not_found", model_path))
+                return False
 
         cmd_str = " ".join(str(a) for a in args)
         self._log_lines.append(L("log_cmd", cmd_str))
@@ -103,6 +110,56 @@ class ServerManager:
         if self.process is None:
             return
         self.ready.clear()
+
+        # Phase 1: graceful HTTP shutdown (best-effort)
+        self._graceful_shutdown()
+
+        # Phase 2: wait briefly for natural exit
+        try:
+            self.process.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+        # Phase 3: force-kill if still alive
+        if self.process is not None and self.process.poll() is None:
+            if sys.platform == "win32":
+                self._kill_tree_windows()
+            else:
+                self._kill_unix()
+
+        self.process = None
+        self._on_status(L("server_stopped_mgr"))
+
+    def _graceful_shutdown(self):
+        import urllib.request
+        import urllib.error
+        try:
+            url = f"{self.api_url}/shutdown"
+            req = urllib.request.Request(url, method="POST")
+            api_key = self.config.get("api_key", "").strip()
+            if api_key:
+                req.add_header("Authorization", f"Bearer {api_key}")
+            urllib.request.urlopen(req, timeout=2)
+        except Exception:
+            pass
+
+    def _kill_tree_windows(self):
+        pid = self.process.pid
+        self._log_lines.append(L("server_shutting_down"))
+        try:
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True,
+                timeout=10,
+            )
+        except Exception:
+            try:
+                self.process.kill()
+                self.process.wait(timeout=3)
+            except Exception:
+                pass
+
+    def _kill_unix(self):
         try:
             self.process.terminate()
         except Exception:
@@ -115,8 +172,6 @@ class ServerManager:
                 self.process.wait(timeout=3)
             except Exception:
                 pass
-        self.process = None
-        self._on_status(L("server_stopped_mgr"))
 
     def restart(self) -> bool:
         self.stop()
@@ -135,8 +190,20 @@ class ServerManager:
             c["server_path"],
             "--host", s("server_host", "127.0.0.1"),
             "--port", s("server_port", "8080"),
-            "--model", c["model_path"],
             "--no-webui",
+        ]
+
+        # Router mode vs single-model mode
+        model_path = c.get("model_path", "").strip()
+        models_dir = c.get("models_dir", "").strip()
+        if models_dir and os.path.isdir(models_dir) and not model_path:
+            args += ["--models-dir", models_dir]
+            if not c.get("autoload_models", True):
+                args.append("--no-models-autoload")
+        else:
+            args += ["--model", model_path]
+
+        args += [
             "--temp", s("temperature", "0.7"),
             "--top-p", s("top_p", "0.9"),
             "--top-k", s("top_k", "40"),
