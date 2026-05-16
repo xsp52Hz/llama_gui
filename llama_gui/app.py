@@ -374,7 +374,10 @@ class LlamaGUI:
             return
 
         def _do_refresh():
-            result = self.api.list_models()
+            try:
+                result = self.api.list_models()
+            except Exception:
+                result = None
             self.root.after(0, lambda: self._on_models_listed(result))
 
         threading.Thread(target=_do_refresh, daemon=True).start()
@@ -395,15 +398,16 @@ class LlamaGUI:
         if not models:
             md = self.config.get("models_dir", "").strip()
             if md and os.path.isdir(md):
+                seen = set()
                 for root, dirs, files in os.walk(md):
                     rel = os.path.relpath(root, md)
                     depth = 0 if rel == "." else rel.count(os.sep) + 1
                     if depth >= 4:
                         dirs[:] = []
                     for f in files:
-                        if f.endswith(".gguf"):
-                            rel = os.path.relpath(os.path.join(root, f), md)
-                            models.append(rel)
+                        if f.endswith(".gguf") and f not in seen:
+                            seen.add(f)
+                            models.append(f)
                 models.sort()
 
         self._available_models = models
