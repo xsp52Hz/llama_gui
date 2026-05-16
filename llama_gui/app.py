@@ -395,10 +395,13 @@ class LlamaGUI:
         if not models:
             md = self.config.get("models_dir", "").strip()
             if md and os.path.isdir(md):
-                import os as _os
-                for f in sorted(_os.listdir(md)):
-                    if f.endswith(".gguf"):
-                        models.append(f)
+                for root, _dirs, files in os.walk(md):
+                    for f in files:
+                        if f.endswith(".gguf"):
+                            # Include subdirectory path relative to models_dir
+                            rel = os.path.relpath(os.path.join(root, f), md)
+                            models.append(rel)
+                models.sort()
 
         self._available_models = models
         self._loaded_models = loaded

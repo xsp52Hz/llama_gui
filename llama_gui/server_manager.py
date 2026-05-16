@@ -387,3 +387,39 @@ class ServerManager:
                     self._log_lines.append(line.rstrip())
         except Exception:
             pass
+
+
+def list_available_devices(server_path: str) -> list[str] | None:
+    """Run llama-server --list-devices and return parsed device identifiers.
+
+    Returns a list of device strings like ['CUDA0', 'VULKAN0', 'CPU'],
+    or None if the command fails.
+    """
+    if not server_path or not os.path.isfile(server_path):
+        return None
+    try:
+        proc = subprocess.run(
+            [server_path, "--list-devices"],
+            capture_output=True, text=True, timeout=15,
+            creationflags=(subprocess.CREATE_NO_WINDOW
+                           if sys.platform == "win32" else 0),
+        )
+        output = proc.stdout or ""
+        if proc.returncode != 0 and not output:
+            output = proc.stderr or ""
+        if not output.strip():
+            return None
+
+        devices: list[str] = []
+        for line in output.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            colon_pos = line.find(":")
+            if colon_pos > 0:
+                name = line[:colon_pos].strip()
+                if name and not name.startswith("Available") and not name.startswith("--"):
+                    devices.append(name)
+        return devices if devices else None
+    except Exception:
+        return None

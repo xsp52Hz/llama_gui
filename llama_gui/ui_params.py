@@ -3,11 +3,13 @@ Parameters tab: all server configuration organized into collapsible sections.
 Bilingual — every label/tooltip updates on language toggle.
 """
 
+import threading
 import tkinter as tk
-from tkinter import ttk, filedialog
+from tkinter import ttk, filedialog, messagebox
 from typing import Callable
 
 from llama_gui.locale import L, Locale
+from llama_gui.server_manager import list_available_devices
 from llama_gui.tooltip import ToolTip
 
 
@@ -277,7 +279,18 @@ class ParamsTab(ttk.Frame):
 
     def _section_gpu(self, p):
         row = self._heading(p, "sect_gpu", 43)
-        self._labeled_entry(p, "lbl_device", "device", row, "tip_device", width=30)
+        # Device field with Scan button
+        self._lbl(p, "lbl_device", row, 0)
+        dev_var = tk.StringVar(value=str(self.config.get("device", "")))
+        dev_entry = ttk.Entry(p, textvariable=dev_var, width=30)
+        dev_entry.grid(row=row, column=1, sticky=tk.W, padx=5)
+        dev_var.trace_add("write",
+            lambda *a, k="device", v=dev_var: self._set(k, v.get()))
+        ToolTip(dev_entry, "tip_device")
+        scan_btn = ttk.Button(p, text=L("params_scan_devices"),
+            command=lambda: self._scan_devices(dev_var), width=8)
+        scan_btn.grid(row=row, column=2, sticky=tk.W)
+        self._reg(scan_btn, "params_scan_devices")
         row += 1
         self._combo(p, "lbl_split_mode", "split_mode", row,
                      ["layer", "row", "tensor", "none"], "tip_split_mode")
@@ -365,3 +378,30 @@ class ParamsTab(ttk.Frame):
                    command=self._on_restart, width=20)
         restart_btn.pack(side=tk.LEFT, padx=3)
         self._reg(restart_btn, "params_restart")
+
+    def _scan_devices(self, dev_var: tk.StringVar):
+        server_path = self.config.get("server_path", "").strip()
+        if not server_path:
+            messagebox.showwarning(L("config_title"), L("err_no_server_path"))
+            return
+
+        def _do_scan():
+            devices = list_available_devices(server_path)
+            self.after(0, lambda: self._on_devices_scanned(devices, dev_var))
+
+        threading.Thread(target=_do_scan, daemon=True).start()
+
+    def _on_devices_scanned(self, devices: list[str] | None, dev_var: tk.StringVar):
+        if devices is None:
+            messagebox.showerror(L("scan_devices_title"), L("scan_devices_none"))
+            return
+        if not devices:
+            messagebox.showinfo(L("scan_devices_title"), L("scan_devices_none"))
+            return
+        # Build display: show device list, let user pick one
+        lines = "\n".join(f"  • {d}" for d in devices)
+        msg = f"{L('scan_devices_title')}:\n\n{lines}\n\n{L('tip_device')}"
+        messagebox.showinfo(L("scan_devices_title"), msg)
+        # Auto-fill if only one device
+        if len(devices) == 1:
+            dev_var.set(devices[0])
