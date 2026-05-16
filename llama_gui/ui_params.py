@@ -1,0 +1,344 @@
+"""
+Parameters tab: all server configuration organized into collapsible sections.
+Bilingual — every label/tooltip updates on language toggle.
+"""
+
+import tkinter as tk
+from tkinter import ttk, filedialog
+from typing import Callable
+
+from llama_gui.locale import L, Locale
+from llama_gui.tooltip import ToolTip
+
+
+class ParamsTab(ttk.Frame):
+    def __init__(self, parent, config: dict, on_save: Callable, on_restart: Callable):
+        super().__init__(parent)
+        self.config = config
+        self._on_save = on_save
+        self._on_restart = on_restart
+        self._l10n: list = []  # (setter_callable, locale_key)
+        self._heading_widgets: list[ttk.Label] = []
+        self._build()
+        Locale.listen(self._apply_locale)
+
+    def _apply_locale(self):
+        for setter, key in self._l10n:
+            setter(L(key))
+        for lbl in self._heading_widgets:
+            lbl.config(font=("Microsoft YaHei UI" if Locale.get() == "zh" else "", 10, "bold"))
+
+    def _build(self):
+        canvas = tk.Canvas(self, borderwidth=0, highlightthickness=0)
+        scroll = ttk.Scrollbar(self, orient=tk.VERTICAL, command=canvas.yview)
+        self._inner = ttk.Frame(canvas)
+
+        self._inner.bind("<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.create_window((0, 0), window=self._inner, anchor="nw")
+        canvas.configure(yscrollcommand=scroll.set)
+
+        canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+
+        def _mw(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+        canvas.bind("<Enter>", lambda e: canvas.bind_all("<MouseWheel>", _mw))
+        canvas.bind("<Leave>", lambda e: canvas.unbind_all("<MouseWheel>"))
+
+        self._build_sections(self._inner)
+
+    def _build_sections(self, p):
+        self._section_model(p)
+        self._section_capabilities(p)
+        self._section_thinking(p)
+        self._section_sampling(p)
+        self._section_performance(p)
+        self._section_gpu(p)
+        self._section_server_features(p)
+        self._section_cache(p)
+        self._section_model_loading(p)
+        self._section_speculative(p)
+        self._section_buttons(p)
+
+    # ── l10n helper ─────────────────────────────────────────────
+
+    def _reg(self, widget, key):
+        """Register a widget whose text should update on locale change."""
+        self._l10n.append((lambda t, w=widget: w.config(text=t), key))
+
+    # ── helpers ─────────────────────────────────────────────────
+
+    def _lbl(self, p, key, row, col=0, **kw):
+        lbl = ttk.Label(p, text=L(key))
+        lbl.grid(row=row, column=col, sticky=tk.W, pady=2, **kw)
+        self._reg(lbl, key)
+        return lbl
+
+    def _entry(self, p, key, row, col=1, width=40):
+        var = tk.StringVar(value=str(self.config.get(key, "")))
+        e = ttk.Entry(p, textvariable=var, width=width)
+        e.grid(row=row, column=col, sticky=tk.W, padx=5)
+        var.trace_add("write", lambda *a, k=key, v=var: self._set(k, v.get()))
+        return var, e
+
+    def _labeled_entry(self, p, label_key, key, row, tip_key="", width=30):
+        self._lbl(p, label_key, row, 0)
+        var, e = self._entry(p, key, row, 1, width=width)
+        if tip_key:
+            ToolTip(e, tip_key)
+        return var
+
+    def _file(self, p, label_key, key, row, tip_key="", title_key="params_select_exe",
+              ftypes_keys=None):
+        if ftypes_keys is None:
+            ftypes_keys = [("params_filetype_all", "*.*")]
+        self._lbl(p, label_key, row, 0)
+        var = tk.StringVar(value=str(self.config.get(key, "")))
+        e = ttk.Entry(p, textvariable=var, width=40)
+        e.grid(row=row, column=1, sticky=tk.W, padx=5)
+
+        def _browse():
+            ftypes = [(L(tk), pat) for tk, pat in ftypes_keys]
+            path = filedialog.askopenfilename(title=L(title_key), filetypes=ftypes)
+            if path:
+                var.set(path)
+                self._set(key, path)
+
+        btn = ttk.Button(p, text=L("params_browse"), command=_browse, width=6)
+        btn.grid(row=row, column=2, sticky=tk.W)
+        self._reg(btn, "params_browse")
+        var.trace_add("write", lambda *a, k=key, v=var: self._set(k, v.get()))
+        if tip_key:
+            ToolTip(e, tip_key)
+
+    def _check(self, p, label_key, key, row, tip_key=""):
+        var = tk.BooleanVar(value=bool(self.config.get(key, False)))
+        cb = ttk.Checkbutton(p, text=L(label_key), variable=var,
+                        command=lambda k=key, v=var: self._set(k, v.get())
+                        )
+        cb.grid(row=row, column=0, columnspan=3, sticky=tk.W, pady=1)
+        self._reg(cb, label_key)
+        if tip_key:
+            ToolTip(cb, tip_key)
+        return var
+
+    def _combo(self, p, label_key, key, row, values, tip_key="", width=12):
+        self._lbl(p, label_key, row, 0)
+        var = tk.StringVar(value=str(self.config.get(key, values[0])))
+        cb = ttk.Combobox(p, textvariable=var, values=values,
+                          state="readonly", width=width)
+        cb.grid(row=row, column=1, sticky=tk.W, padx=5)
+        var.trace_add("write", lambda *a, k=key, v=var: self._set(k, v.get()))
+        if tip_key:
+            ToolTip(cb, tip_key)
+        return var
+
+    def _spin(self, p, label_key, key, row, lo, hi, tip_key="", width=8):
+        self._lbl(p, label_key, row, 0)
+        cur = self.config.get(key, lo)
+        var = tk.IntVar(value=int(cur))
+        sb = ttk.Spinbox(p, textvariable=var, from_=lo, to=hi, width=width)
+        sb.grid(row=row, column=1, sticky=tk.W, padx=5)
+        var.trace_add("write",
+            lambda *a, k=key, v=var:
+                self._set(k, int(v.get()) if v.get() else lo))
+        if tip_key:
+            ToolTip(sb, tip_key)
+        return var
+
+    def _scale(self, p, label_key, key, row, lo, hi, step, tip_key=""):
+        self._lbl(p, label_key, row, 0)
+        cur = self.config.get(key, lo)
+        is_float = isinstance(lo, float) or isinstance(cur, float)
+        var = tk.DoubleVar() if is_float else tk.IntVar()
+        var.set(cur)
+        sc = ttk.Scale(p, from_=lo, to=hi, variable=var,
+                  orient=tk.HORIZONTAL, length=240)
+        sc.grid(row=row, column=1, sticky=tk.W, padx=5)
+        val_lbl = ttk.Label(p, textvariable=var, width=7)
+        val_lbl.grid(row=row, column=2, sticky=tk.W)
+        var.trace_add("write", lambda *a, k=key, v=var: self._set(k, v.get()))
+        if tip_key:
+            ToolTip(sc, tip_key)
+
+    def _heading(self, p, key, row):
+        lbl = ttk.Label(p, text=L(key), font=("Microsoft YaHei UI", 10, "bold"))
+        lbl.grid(row=row, column=0, columnspan=4, sticky=tk.W, pady=(14, 4))
+        self._reg(lbl, key)
+        self._heading_widgets.append(lbl)
+        return row + 1
+
+    def _set(self, key, value):
+        self.config[key] = value
+
+    # ── sections ────────────────────────────────────────────────
+
+    def _section_model(self, p):
+        row = self._heading(p, "sect_model", 0)
+        self._file(p, "lbl_server_path", "server_path", row,
+                    "tip_server_path", "params_select_exe",
+                    [("params_filetype_exe", "*.exe"), ("params_filetype_all", "*.*")])
+        row += 1
+        self._file(p, "lbl_model_path", "model_path", row,
+                    "tip_model_path", "params_select_model",
+                    [("params_filetype_gguf", "*.gguf"), ("params_filetype_all", "*.*")])
+        row += 1
+        self._file(p, "lbl_mmproj_path", "mmproj_path", row,
+                    "tip_mmproj_path", "params_select_mmproj",
+                    [("params_filetype_ggufs", "*.gguf"), ("params_filetype_all", "*.*")])
+        row += 1
+        self._spin(p, "lbl_server_port", "server_port", row, 1024, 65535, "tip_server_port")
+        row += 1
+        self._labeled_entry(p, "lbl_api_key", "api_key", row, "tip_api_key", width=30)
+
+    def _section_capabilities(self, p):
+        row = self._heading(p, "sect_capabilities", 12)
+        self._check(p, "lbl_vision", "vision_enabled", row, "tip_vision")
+        row += 1
+        self._check(p, "lbl_thinking", "thinking_enabled", row, "tip_thinking")
+        row += 1
+        self._check(p, "lbl_tool_calling", "tool_calling_enabled", row, "tip_tool_calling")
+        row += 1
+        self._check(p, "lbl_use_jinja", "use_jinja", row, "tip_use_jinja")
+
+    def _section_thinking(self, p):
+        row = self._heading(p, "sect_thinking", 18)
+        self._combo(p, "lbl_reasoning_format", "reasoning_format", row,
+                     ["deepseek", "auto", "none"], "tip_reasoning_format")
+        row += 1
+        self._combo(p, "lbl_reasoning_mode", "reasoning_mode", row,
+                     ["auto", "on", "off"], "tip_reasoning_mode")
+        row += 1
+        self._scale(p, "lbl_reasoning_budget", "reasoning_budget",
+                    row, -1, 32768, 256, "tip_reasoning_budget")
+
+    def _section_sampling(self, p):
+        row = self._heading(p, "sect_sampling", 23)
+        self._scale(p, "lbl_temperature", "temperature", row, 0.0, 2.0, 0.05, "tip_temperature")
+        row += 1
+        self._scale(p, "lbl_top_p", "top_p", row, 0.0, 1.0, 0.05, "tip_top_p")
+        row += 1
+        self._scale(p, "lbl_top_k", "top_k", row, 1, 200, 1, "tip_top_k")
+        row += 1
+        self._scale(p, "lbl_max_tokens", "max_tokens", row, 64, 32768, 32, "tip_max_tokens")
+        row += 1
+        self._scale(p, "lbl_context_size", "context_size", row, 512, 131072, 512, "tip_context_size")
+        row += 1
+        self._scale(p, "lbl_ngl", "ngl", row, 0, 999, 1, "tip_ngl")
+        row += 1
+        self._scale(p, "lbl_threads", "threads", row, 1, 64, 1, "tip_threads")
+        row += 1
+        self._scale(p, "lbl_repeat_penalty", "repeat_penalty", row, 1.0, 2.0, 0.05, "tip_repeat_penalty")
+        row += 1
+        self._scale(p, "lbl_seed", "seed", row, -1, 99999, 1, "tip_seed")
+
+    def _section_performance(self, p):
+        row = self._heading(p, "sect_performance", 34)
+        self._spin(p, "lbl_batch_size", "batch_size", row, 32, 32768, "tip_batch_size")
+        row += 1
+        self._spin(p, "lbl_ubatch_size", "ubatch_size", row, 32, 32768, "tip_ubatch_size")
+        row += 1
+        self._combo(p, "lbl_flash_attn", "flash_attn", row,
+                     ["auto", "on", "off"], "tip_flash_attn")
+        row += 1
+        self._combo(p, "lbl_cache_type_k", "cache_type_k", row,
+                     ["", "f16", "q8_0", "q4_0", "q2_K"], "tip_cache_type_k", width=10)
+        row += 1
+        self._combo(p, "lbl_cache_type_v", "cache_type_v", row,
+                     ["", "f16", "q8_0", "q4_0", "q2_K"], "tip_cache_type_v", width=10)
+        row += 1
+        self._check(p, "lbl_mlock", "mlock", row, "tip_mlock")
+        row += 1
+        self._check(p, "lbl_no_mmap", "no_mmap", row, "tip_no_mmap")
+
+    def _section_gpu(self, p):
+        row = self._heading(p, "sect_gpu", 43)
+        self._labeled_entry(p, "lbl_device", "device", row, "tip_device", width=30)
+        row += 1
+        self._combo(p, "lbl_split_mode", "split_mode", row,
+                     ["layer", "row", "tensor", "none"], "tip_split_mode")
+        row += 1
+        self._labeled_entry(p, "lbl_tensor_split", "tensor_split", row, "tip_tensor_split", width=30)
+        row += 1
+        self._spin(p, "lbl_main_gpu", "main_gpu", row, 0, 8, "tip_main_gpu")
+        row += 1
+        self._check(p, "lbl_kv_offload", "kv_offload", row, "tip_kv_offload")
+        row += 1
+        self._check(p, "lbl_cpu_moe", "cpu_moe", row, "tip_cpu_moe")
+
+    def _section_server_features(self, p):
+        row = self._heading(p, "sect_server_features", 51)
+        self._check(p, "lbl_embedding", "embedding", row, "tip_embedding")
+        row += 1
+        self._check(p, "lbl_reranking", "reranking", row, "tip_reranking")
+        row += 1
+        self._check(p, "lbl_metrics", "metrics", row, "tip_metrics")
+        row += 1
+        self._check(p, "lbl_props", "props", row, "tip_props")
+        row += 1
+        self._check(p, "lbl_slots_endpoint", "slots_endpoint", row, "tip_slots_endpoint")
+        row += 1
+        self._check(p, "lbl_cont_batching", "cont_batching", row, "tip_cont_batching")
+        row += 1
+        self._spin(p, "lbl_threads_http", "threads_http", row, 0, 256, "tip_threads_http")
+        row += 1
+        self._spin(p, "lbl_parallel_slots", "parallel_slots", row, 0, 64, "tip_parallel_slots")
+        row += 1
+        self._spin(p, "lbl_server_timeout", "server_timeout", row, 10, 3600, "tip_server_timeout")
+
+    def _section_cache(self, p):
+        row = self._heading(p, "sect_cache", 62)
+        self._check(p, "lbl_cache_prompt", "cache_prompt", row, "tip_cache_prompt")
+        row += 1
+        self._check(p, "lbl_context_shift", "context_shift", row, "tip_context_shift")
+        row += 1
+        self._spin(p, "lbl_cache_reuse", "cache_reuse", row, 0, 65536, "tip_cache_reuse")
+        row += 1
+        self._spin(p, "lbl_cache_ram", "cache_ram", row, -1, 65536, "tip_cache_ram")
+        row += 1
+        self._check(p, "lbl_no_cache_idle", "no_cache_idle_slots", row, "tip_no_cache_idle")
+
+    def _section_model_loading(self, p):
+        row = self._heading(p, "sect_model_loading", 69)
+        self._labeled_entry(p, "lbl_model_url", "model_url", row, "tip_model_url", width=45)
+        row += 1
+        self._labeled_entry(p, "lbl_hf_repo", "hf_repo", row, "tip_hf_repo", width=45)
+        row += 1
+        self._labeled_entry(p, "lbl_hf_file", "hf_file", row, "tip_hf_file", width=45)
+        row += 1
+        self._labeled_entry(p, "lbl_hf_token", "hf_token", row, "tip_hf_token", width=45)
+        row += 1
+        self._labeled_entry(p, "lbl_model_alias", "model_alias", row, "tip_model_alias", width=30)
+        row += 1
+        self._labeled_entry(p, "lbl_lora", "lora", row, "tip_lora", width=45)
+
+    def _section_speculative(self, p):
+        row = self._heading(p, "sect_speculative", 77)
+        self._combo(p, "lbl_spec_type", "spec_type", row, ["none", "mtp"], "tip_spec_type")
+        row += 1
+        self._spin(p, "lbl_draft_n_max", "spec_draft_n_max", row, 1, 16, "tip_draft_n_max")
+        row += 1
+        self._spin(p, "lbl_draft_n_min", "spec_draft_n_min", row, 1, 8, "tip_draft_n_min")
+        row += 1
+        self._file(p, "lbl_model_draft", "model_draft", row,
+                    "tip_model_draft", "params_select_model",
+                    [("params_filetype_gguf", "*.gguf"), ("params_filetype_all", "*.*")])
+        row += 1
+        self._spin(p, "lbl_draft_ngl", "spec_draft_ngl", row, -1, 999, "tip_draft_ngl")
+        row += 1
+        self._scale(p, "lbl_draft_p_min", "spec_draft_p_min", row, 0.0, 1.0, 0.05, "tip_draft_p_min")
+
+    def _section_buttons(self, p):
+        row = 85
+        btn_frame = ttk.Frame(p)
+        btn_frame.grid(row=row, column=0, columnspan=4, pady=(16, 0))
+
+        save_btn = ttk.Button(btn_frame, text=L("params_save"), command=self._on_save, width=14)
+        save_btn.pack(side=tk.LEFT, padx=3)
+        self._reg(save_btn, "params_save")
+
+        restart_btn = ttk.Button(btn_frame, text=L("params_restart"),
+                   command=self._on_restart, width=20)
+        restart_btn.pack(side=tk.LEFT, padx=3)
+        self._reg(restart_btn, "params_restart")
