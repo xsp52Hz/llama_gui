@@ -15,11 +15,17 @@ from llama_gui.tooltip import ToolTip
 
 
 class ParamsTab(ttk.Frame):
-    def __init__(self, parent, config: dict, on_save: Callable, on_restart: Callable):
+    def __init__(self, parent, config: dict, on_save: Callable, on_restart: Callable,
+                 on_model_path_change: Callable[[str], None] | None = None,
+                 on_load_model: Callable[[str], None] | None = None,
+                 on_unload_model: Callable[[str], None] | None = None):
         super().__init__(parent)
         self.config = config
         self._on_save = on_save
         self._on_restart = on_restart
+        self._on_model_path_change = on_model_path_change
+        self._on_load_model = on_load_model
+        self._on_unload_model = on_unload_model
         self._l10n: list = []  # (setter_callable, locale_key)
         self._heading_widgets: list[ttk.Label] = []
         self._build()
@@ -205,10 +211,14 @@ class ParamsTab(ttk.Frame):
         # Model path — combobox with browse + scan
         self._lbl(p, "lbl_model_path", row, 0)
         mp_var = tk.StringVar(value=str(self.config.get("model_path", "")))
-        mp_combo = ttk.Combobox(p, textvariable=mp_var, width=36)
+        mp_combo = ttk.Combobox(p, textvariable=mp_var, width=50)
         mp_combo.grid(row=row, column=1, sticky=tk.W, padx=5)
-        mp_var.trace_add("write",
-            lambda *a, k="model_path", v=mp_var: self._set(k, v.get()))
+        def _on_mp_change(*a):
+            val = mp_var.get()
+            self._set("model_path", val)
+            if self._on_model_path_change:
+                self._on_model_path_change(val)
+        mp_var.trace_add("write", _on_mp_change)
         ToolTip(mp_combo, "tip_model_path")
 
         def _browse_model():
@@ -238,6 +248,24 @@ class ParamsTab(ttk.Frame):
         btn2 = ttk.Button(p, text=L("params_scan_devices"), command=_scan_model, width=8)
         btn2.grid(row=row, column=3, sticky=tk.W)
         self._reg(btn2, "params_scan_devices")
+
+        def _load_current():
+            val = mp_var.get().strip()
+            if self._on_load_model and val:
+                self._on_load_model(val)
+
+        btn3 = ttk.Button(p, text=L("load_model_btn"), command=_load_current, width=10)
+        btn3.grid(row=row, column=4, sticky=tk.W, padx=2)
+        self._reg(btn3, "load_model_btn")
+
+        def _unload_current():
+            val = mp_var.get().strip()
+            if self._on_unload_model and val:
+                self._on_unload_model(val)
+
+        btn4 = ttk.Button(p, text=L("unload_model_btn"), command=_unload_current, width=10)
+        btn4.grid(row=row, column=5, sticky=tk.W, padx=2)
+        self._reg(btn4, "unload_model_btn")
         row += 1
         self._dir(p, "lbl_models_dir", "models_dir", row, "tip_models_dir")
         row += 1
@@ -282,6 +310,9 @@ class ParamsTab(ttk.Frame):
         row += 1
         self._spin(p, "lbl_server_port", "server_port", row, 1024, 65535, "tip_server_port")
         row += 1
+        self._combo(p, "lbl_server_host", "server_host", row,
+                     ["127.0.0.1", "0.0.0.0"], "tip_server_host")
+        row += 1
         self._labeled_entry(p, "lbl_api_key", "api_key", row, "tip_api_key", width=30)
 
     def _section_capabilities(self, p):
@@ -315,7 +346,7 @@ class ParamsTab(ttk.Frame):
         row += 1
         self._scale(p, "lbl_max_tokens", "max_tokens", row, 64, 32768, 32, "tip_max_tokens")
         row += 1
-        self._scale(p, "lbl_context_size", "context_size", row, 512, 131072, 512, "tip_context_size")
+        self._scale(p, "lbl_context_size", "context_size", row, 512, 1048576, 512, "tip_context_size")
         row += 1
         self._scale(p, "lbl_ngl", "ngl", row, 0, 999, 1, "tip_ngl")
         row += 1
@@ -335,10 +366,14 @@ class ParamsTab(ttk.Frame):
                      ["auto", "on", "off"], "tip_flash_attn")
         row += 1
         self._combo(p, "lbl_cache_type_k", "cache_type_k", row,
-                     ["", "f16", "q8_0", "q4_0", "q2_K"], "tip_cache_type_k", width=10)
+                     ["", "f16", "q8_0", "q4_0", "q2_K",
+                      "turbo4", "turbo3_tcq", "turbo3", "turbo2_tcq", "turbo2"],
+                     "tip_cache_type_k", width=12)
         row += 1
         self._combo(p, "lbl_cache_type_v", "cache_type_v", row,
-                     ["", "f16", "q8_0", "q4_0", "q2_K"], "tip_cache_type_v", width=10)
+                     ["", "f16", "q8_0", "q4_0", "q2_K",
+                      "turbo4", "turbo3_tcq", "turbo3", "turbo2_tcq", "turbo2"],
+                     "tip_cache_type_v", width=12)
         row += 1
         self._check(p, "lbl_mlock", "mlock", row, "tip_mlock")
         row += 1
@@ -419,7 +454,7 @@ class ParamsTab(ttk.Frame):
     def _section_speculative(self, p):
         row = self._heading(p, "sect_speculative", 77)
         self._combo(p, "lbl_spec_type", "spec_type", row,
-                     ["none", "draft-simple", "draft-eagle3", "draft-mtp",
+                     ["none", "dflash", "copyspec", "draft-simple", "draft-eagle3", "draft-mtp",
                       "ngram-simple", "ngram-map-k", "ngram-map-k4v",
                       "ngram-mod", "ngram-cache"], "tip_spec_type")
         row += 1

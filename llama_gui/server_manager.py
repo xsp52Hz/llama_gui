@@ -33,11 +33,17 @@ class ServerManager:
     def api_url(self) -> str:
         host = self.config.get("server_host", "127.0.0.1")
         port = self.config.get("server_port", 8080)
-        return f"http://{host}:{port}"
+        # 0.0.0.0 is bind-only — use 127.0.0.1 for local connections
+        connect_host = "127.0.0.1" if host == "0.0.0.0" else host
+        return f"http://{connect_host}:{port}"
 
     @property
     def is_router_mode(self) -> bool:
+        mp = self.config.get("model_path", "").strip()
         md = self.config.get("models_dir", "").strip()
+        # Single-model mode takes priority when model_path is a valid file
+        if mp and os.path.isfile(mp):
+            return False
         return bool(md and os.path.isdir(md))
 
     @property
@@ -145,18 +151,40 @@ class ServerManager:
     def _kill_tree_windows(self):
         pid = self.process.pid
         self._log_lines.append(L("server_shutting_down"))
+
+        # Method 1: taskkill /F /T (kills entire process tree)
+        try:
+            result = subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)],
+                capture_output=True, text=True, timeout=10,
+            )
+            if result.returncode == 0:
+                try:
+                    self.process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    pass
+                if self.process.poll() is not None:
+                    return
+        except Exception:
+            pass
+
+        # Method 2: direct process.kill()
+        try:
+            self.process.kill()
+            self.process.wait(timeout=5)
+            if self.process.poll() is not None:
+                return
+        except Exception:
+            pass
+
+        # Method 3: PowerShell Stop-Process (last resort)
         try:
             subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(pid)],
-                capture_output=True,
-                timeout=10,
+                ["powershell", "-Command", f"Stop-Process -Id {pid} -Force"],
+                capture_output=True, text=True, timeout=10,
             )
         except Exception:
-            try:
-                self.process.kill()
-                self.process.wait(timeout=3)
-            except Exception:
-                pass
+            pass
 
     def _kill_unix(self):
         try:
@@ -192,10 +220,13 @@ class ServerManager:
             "--no-webui",
         ]
 
-        # Router mode takes priority when models_dir is set
+        # model_path takes priority → single-model mode (model loaded at startup).
+        # Router mode only when model_path is empty and models_dir is set.
         model_path = c.get("model_path", "").strip()
         models_dir = c.get("models_dir", "").strip()
-        if models_dir and os.path.isdir(models_dir):
+        if model_path and os.path.isfile(model_path):
+            args += ["--model", model_path]
+        elif models_dir and os.path.isdir(models_dir):
             args += ["--models-dir", models_dir]
             if not c.get("autoload_models", True):
                 args.append("--no-models-autoload")
@@ -224,7 +255,7 @@ class ServerManager:
         if mmproj and c.get("vision_enabled", False):
             args += ["--mmproj", mmproj]
 
-        if c.get("thinking_enabled", False):
+        if c.get("thinking_enabled", False) and c.get("reasoning_format", "deepseek") != "none":
             args += [
                 "--reasoning-format", s("reasoning_format", "deepseek"),
                 "--reasoning", s("reasoning_mode", "auto"),

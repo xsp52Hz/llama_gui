@@ -128,6 +128,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "lbl_server_path":       {"zh": "服务器路径:",                  "en": "Server Path:"},
     "lbl_model_path":        {"zh": "模型文件:",                    "en": "Model Path:"},
     "lbl_mmproj_path":       {"zh": "mmproj 投影器:",              "en": "mmproj Path:"},
+    "lbl_server_host":       {"zh": "监听地址:",                    "en": "Listen Host:"},
     "lbl_server_port":       {"zh": "服务端口:",                    "en": "Server Port:"},
     "lbl_models_dir":        {"zh": "模型目录 (Router 模式):",     "en": "Models Directory (Router):"},
     "lbl_autoload":          {"zh": "收到请求时自动加载模型",     "en": "Auto-load model on first request"},
@@ -194,6 +195,8 @@ STRINGS: dict[str, dict[str, str]] = {
                               "en": "Path to the GGUF model file to load for inference"},
     "tip_mmproj_path":       {"zh": "多模态视觉投影器文件，加载后才能理解图像输入。需配合下方「启用视觉」一起使用",
                               "en": "Multimodal vision projector file. Required for image understanding. Use with 'Enable Vision'"},
+    "tip_server_host":       {"zh": "127.0.0.1 = 仅本机访问 | 0.0.0.0 = 局域网内设备均可访问",
+                              "en": "127.0.0.1 = localhost only | 0.0.0.0 = accessible from LAN devices"},
     "tip_server_port":       {"zh": "服务器 HTTP 监听端口号，外部通过 http://IP:端口 访问 API",
                               "en": "HTTP port the server listens on. API accessible at http://host:port"},
     "tip_models_dir":        {"zh": "存放 GGUF 模型文件的目录（含子目录）。设置后服务器以 Router 模式启动，可在运行中加载/卸载模型。model_path 为空时生效",
@@ -240,10 +243,10 @@ STRINGS: dict[str, dict[str, str]] = {
                               "en": "Micro-batch size for pipeline parallelism. Typically ~1/4 of batch size"},
     "tip_flash_attn":        {"zh": "Flash Attention 加速技术：auto=自动检测 GPU 是否支持，on=强制开启，off=关闭",
                               "en": "Flash Attention acceleration: auto = detect, on = force, off = disable"},
-    "tip_cache_type_k":      {"zh": "K 向量的量化精度。f16=全精度/吃显存，q8_0=8位量化为通用平衡点，q4_0=4位/更省显存。留空=跟随模型默认",
-                              "en": "K vector quantization: f16 = full precision, q8_0 = 8-bit, q4_0 = 4-bit. Empty = model default"},
-    "tip_cache_type_v":      {"zh": "V 向量的量化精度，含义同上。一般 K 对精度更敏感，可以先降 V",
-                              "en": "V vector quantization. K is more sensitive to precision, try reducing V first"},
+    "tip_cache_type_k":      {"zh": "K 向量缓存量化。标准: f16/q8_0/q4_0/q2_K | TurboQuant(需fork): turbo4=4.1bit近乎无损, turbo3_tcq=3.25bit推荐, turbo3=3.1bit激进, turbo2_tcq=2.25bit极限, turbo2=2.1bit仅V向量。留空=跟随模型默认",
+                              "en": "K cache quantization. Standard: f16/q8_0/q4_0/q2_K | TurboQuant(needs fork): turbo4=4.1bit near-lossless, turbo3_tcq=3.25bit recommended, turbo3=3.1bit aggressive, turbo2_tcq=2.25bit extreme, turbo2=2.1bit V-only. Empty=model default"},
+    "tip_cache_type_v":      {"zh": "V 向量缓存量化。TurboQuant 类型同上。K 对精度更敏感，可先用 turbo3_tcq 测 K，再激进降 V",
+                              "en": "V cache quantization. TurboQuant types same as above. K is more precision-sensitive; try turbo3_tcq on K first, then be aggressive on V"},
     "tip_mlock":             {"zh": "用 mlock 系统调用把模型固定在 RAM 中，防止操作系统因内存压力将模型换出到磁盘",
                               "en": "Use mlock to lock model in physical RAM, preventing OS from swapping it to disk"},
     "tip_no_mmap":           {"zh": "默认通过 mmap 映射文件直接读模型（省内存），勾选后改为把模型完整复制到内存（更稳但更吃内存）",
@@ -300,8 +303,8 @@ STRINGS: dict[str, dict[str, str]] = {
                               "en": "Model alias for API responses. Empty = use filename"},
     "tip_lora":              {"zh": "LoRA 低秩适配器 GGUF 文件路径，用于在不改变基座模型的前提下微调模型行为",
                               "en": "LoRA adapter GGUF file path for fine-tuning behavior without changing the base model"},
-    "tip_spec_type":         {"zh": "推测解码加速：none/mtp/eagle3/ngram 等。draft-mtp=多Token预测，draft-eagle3=Eagle3 草稿模型，ngram-*=N-gram 匹配",
-                              "en": "Speculative decoding: draft-mtp, draft-eagle3, ngram-simple, ngram-cache, etc."},
+    "tip_spec_type":         {"zh": "推测解码加速 | dflash=DFlash投机解码(需fork,2-4x结构化加速) | copyspec=基于后缀哈希的免模型投机 | draft-mtp=多Token预测 | draft-eagle3=Eagle3草稿 | ngram-*=N-gram匹配",
+                              "en": "Speculative decoding | dflash=DFlash draft(needs fork,2-4x on code/JSON) | copyspec=suffix-hash model-free | draft-mtp=MTP | draft-eagle3=Eagle3 | ngram-*=N-gram"},
     "tip_draft_n_max":       {"zh": "草稿模型每次最多预测多少个 token。值越大可能加速越多，但被拒绝的也越多。默认 2",
                               "en": "Max tokens the draft model predicts per step. Higher = more speed but more rejections"},
     "tip_draft_n_min":       {"zh": "草稿模型每次最少预测几个 token。调大可减少草稿调用次数。默认 1",
@@ -337,6 +340,60 @@ STRINGS: dict[str, dict[str, str]] = {
     "log_error_tag":         {"zh": "[错误]",                      "en": "[ERROR]"},
     "log_cmd_tag":           {"zh": "[命令]",                      "en": "[CMD]"},
     "log_ready_tag":         {"zh": "服务器运行中",                "en": "Server running on"},
+
+    # ── Advanced feature info (log tab) ─────────────────────────
+    "info_title":            {"zh": "💡 高级加速特性说明",
+                              "en": "💡 Advanced Acceleration Features"},
+    "info_turboquant":       {"zh": "TurboQuant / TCQ — KV Cache 极致量化\n"
+                                    "  • 将 Key-Value 缓存压缩至 2-3 bit，同等显存下上下文扩大 3-7 倍\n"
+                                    "  • 需要编译 TurboQuant fork 的 llama-server (如 BeeLlama.cpp、buun-llama-cpp)\n"
+                                    "  • 用法：在「性能参数」→「KV 缓存类型」中选择 turbo* 系列\n"
+                                    "  • 推荐：K=turbo3_tcq V=turbo3_tcq（3.25bit，近乎无损）\n"
+                                    "  • 极限：K=turbo3 V=turbo2_tcq（~5x 压缩，仍有良好质量）\n"
+                                    "  • 必须搭配 Flash Attention（--flash-attn on）使用以发挥完整性能",
+                              "en": "TurboQuant / TCQ — Extreme KV Cache Quantization\n"
+                                    "  • Compresses KV cache to 2-3 bits, 3-7× longer context in same VRAM\n"
+                                    "  • Requires a TurboQuant-forked llama-server (e.g. BeeLlama.cpp, buun-llama-cpp)\n"
+                                    "  • Usage: select turbo* types in Performance → KV Cache K/V Type\n"
+                                    "  • Recommended: K=turbo3_tcq V=turbo3_tcq (3.25bit, near-lossless)\n"
+                                    "  • Extreme: K=turbo3 V=turbo2_tcq (~5× compression, still good quality)\n"
+                                    "  • Must pair with Flash Attention (--flash-attn on) for full performance"},
+    "info_dflash":           {"zh": "DFlash — 投机解码加速\n"
+                                    "  • Draft 模型读取目标模型的隐藏状态，一次预测多个 token，目标模型验证\n"
+                                    "  • 结构化生成（代码/JSON/模板）可达 2-4× 加速\n"
+                                    "  • 需要编译 DFlash fork 的 llama-server (如 BeeLlama.cpp、luce-spec)\n"
+                                    "  • 用法：在「推测解码」→「推测类型」中选择 dflash\n"
+                                    "  • DFlash draft 模型自动从目标模型读隐藏状态，无需单独配置 draft model\n"
+                                    "  • 低熵任务（代码补全、单元测试）加速最明显；闲聊/创意写作收益较小",
+                              "en": "DFlash — Speculative Decoding Acceleration\n"
+                                    "  • Draft model reads target hidden states, predicts multiple tokens at once\n"
+                                    "  • 2-4× speedup on structured generation (code, JSON, templates)\n"
+                                    "  • Requires a DFlash-forked llama-server (e.g. BeeLlama.cpp, luce-spec)\n"
+                                    "  • Usage: select 'dflash' in Speculative → Spec Type\n"
+                                    "  • DFlash draft auto-reads target hidden states — no separate draft model needed\n"
+                                    "  • Best on low-entropy tasks (code completion, tests); less gain on open-ended chat"},
+    "info_copyspec":         {"zh": "CopySpec — 免模型投机解码\n"
+                                    "  • 通过滚动哈希匹配已生成文本的后缀，无需额外草稿模型\n"
+                                    "  • 搭配 DFlash 使用可进一步提升重复性内容的生成速度\n"
+                                    "  • 用法：在「推测解码」→「推测类型」中选择 copyspec\n"
+                                    "  • 适合测试/模板等高度结构化且大量重复的场景",
+                              "en": "CopySpec — Model-Free Speculation\n"
+                                    "  • Uses rolling-hash suffix matching on generated text — no separate model needed\n"
+                                    "  • Pair with DFlash for extra speed on repetitive content\n"
+                                    "  • Usage: select 'copyspec' in Speculative → Spec Type\n"
+                                    "  • Best for highly structured, repetitive tasks (tests, templates)"},
+    "info_fork_note":        {"zh": "⚠ 以上 turbo* 和 dflash/copyspec 参数需要 TurboQuant/DFlash fork 的 llama-server\n"
+                                    "  上游 llama.cpp (ggml-org) 尚未合入这些特性。推荐 fork:\n"
+                                    "  • BeeLlama.cpp (github.com/Anbeeld/beellama.cpp) — 最完整，含 Windows 预编译包\n"
+                                    "  • buun-llama-cpp (github.com/spiritbuun/buun-llama-cpp) — TCQ + DFlash 起源\n"
+                                    "  • luce-spec (github.com/luce-spec/llama-cpp-dflash) — 专注 DFlash 服务模式",
+                              "en": "⚠ turbo* and dflash/copyspec require a TurboQuant/DFlash-forked llama-server\n"
+                                    "  Upstream llama.cpp (ggml-org) has not merged these features yet. Recommended forks:\n"
+                                    "  • BeeLlama.cpp (github.com/Anbeeld/beellama.cpp) — most complete, Windows binaries\n"
+                                    "  • buun-llama-cpp (github.com/spiritbuun/buun-llama-cpp) — original TCQ + DFlash\n"
+                                    "  • luce-spec (github.com/luce-spec/llama-cpp-dflash) — DFlash server mode focus"},
+    "info_show":             {"zh": "显示高级特性说明",              "en": "Show Feature Info"},
+    "info_hide":             {"zh": "隐藏高级特性说明",              "en": "Hide Feature Info"},
 }
 
 

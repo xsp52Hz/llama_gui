@@ -3,7 +3,9 @@ Main LlamaGUI application: server lifecycle + chat UI + OpenAI-compatible API.
 Bilingual Chinese/English with one-click toggle.
 """
 
+import atexit
 import os
+import sys
 import tkinter as tk
 from tkinter import ttk, messagebox
 import threading
@@ -43,6 +45,9 @@ class LlamaGUI:
         Locale.listen(self._apply_locale)
 
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
+
+        # Safety net: force-kill server on exit even if _on_close is skipped
+        atexit.register(self._force_kill_server)
 
     def _reg(self, widget, key):
         self._l10n.append((lambda t, w=widget: w.config(text=t), key))
@@ -98,7 +103,7 @@ class LlamaGUI:
 
         self._model_selector_var = tk.StringVar()
         self._model_selector = ttk.Combobox(self._model_mgmt_frame,
-            textvariable=self._model_selector_var, state="readonly", width=28)
+            textvariable=self._model_selector_var, state="readonly", width=42)
         self._model_selector.pack(side=tk.LEFT, padx=2)
 
         self._load_model_btn = ttk.Button(self._model_mgmt_frame,
@@ -120,12 +125,9 @@ class LlamaGUI:
         model_lbl.pack(side=tk.LEFT)
         self._reg(model_lbl, "model_label")
         self._model_var = tk.StringVar(value=self.config.get("model_path", ""))
-        self._model_combo = ttk.Combobox(top, textvariable=self._model_var, width=32)
+        self._model_combo = ttk.Combobox(top, textvariable=self._model_var,
+            state="readonly", width=45)
         self._model_combo.pack(side=tk.LEFT, padx=2)
-        scan_btn = ttk.Button(top, text=L("params_scan_devices"),
-            command=self._scan_model_files, width=8)
-        scan_btn.pack(side=tk.LEFT, padx=(0, 8))
-        self._reg(scan_btn, "params_scan_devices")
 
         port_lbl = ttk.Label(top, text=L("port_label"))
         port_lbl.pack(side=tk.LEFT, padx=(8, 0))
@@ -159,6 +161,9 @@ class LlamaGUI:
             nb, self.config,
             on_save=self._save_config,
             on_restart=self._restart_server,
+            on_model_path_change=self._sync_top_model_display,
+            on_load_model=self._params_load_model,
+            on_unload_model=self._params_unload_model,
         )
         nb.add(self.params_tab, text=L("tab_params"))
 
@@ -183,13 +188,17 @@ class LlamaGUI:
     # ── Server lifecycle ────────────────────────────────────────
 
     def _start_server(self):
-        self.config["model_path"] = self._model_var.get()
         self.config["server_port"] = self._port_var.get()
 
         if not self.config.get("server_path"):
             messagebox.showerror(L("config_title"), L("err_no_server_path"))
             return
-        if not self.config.get("model_path"):
+
+        # Only require model_path when not in router mode
+        mp = self.config.get("model_path", "")
+        md = self.config.get("models_dir", "").strip()
+        is_router = (not mp or not os.path.isfile(mp)) and md and os.path.isdir(md)
+        if not is_router and not (mp and os.path.isfile(mp)):
             messagebox.showerror(L("config_title"), L("err_no_model_path"))
             return
 
@@ -280,8 +289,9 @@ class LlamaGUI:
         else:
             host = self.config.get("server_host", "127.0.0.1")
             port = self.config.get("server_port", 8080)
+            connect_host = "127.0.0.1" if host == "0.0.0.0" else host
             self.api = ChatAPIClient(
-                f"http://{host}:{port}",
+                f"http://{connect_host}:{port}",
                 api_key=self.config.get("api_key", ""),
             )
 
@@ -406,30 +416,44 @@ class LlamaGUI:
     def _on_models_listed(self, result: dict | None):
         models: list[str] = []
         loaded: list[str] = []
+
+        # Always scan directory for available GGUF files
+        md = self.config.get("models_dir", "").strip()
+        if md and os.path.isdir(md):
+            seen = set()
+            for root, dirs, files in os.walk(md):
+                rel = os.path.relpath(root, md)
+                depth = 0 if rel == "." else rel.count(os.sep) + 1
+                if depth >= 4:
+                    dirs[:] = []
+                for f in files:
+                    if f.endswith(".gguf"):
+                        # Use path relative to models_dir so same-named files
+                        # in different subdirs are distinct
+                        if rel == ".":
+                            name = f
+                        else:
+                            name = rel.replace("\\", "/") + "/" + f
+                        if name not in seen:
+                            seen.add(name)
+                            models.append(name)
+            models.sort()
+
+        # Use API to mark which models are currently loaded
         if result and "data" in result:
             for m in result["data"]:
                 mid = m.get("id", "")
-                name = mid.split("/")[-1] if "/" in mid else mid
-                if name:
-                    models.append(name)
-                    status = m.get("status", "").lower()
-                    if status == "loaded" or m.get("loaded", False):
-                        loaded.append(name)
-
-        if not models:
-            md = self.config.get("models_dir", "").strip()
-            if md and os.path.isdir(md):
-                seen = set()
-                for root, dirs, files in os.walk(md):
-                    rel = os.path.relpath(root, md)
-                    depth = 0 if rel == "." else rel.count(os.sep) + 1
-                    if depth >= 4:
-                        dirs[:] = []
-                    for f in files:
-                        if f.endswith(".gguf") and f not in seen:
-                            seen.add(f)
-                            models.append(f)
-                models.sort()
+                status = m.get("status", "").lower()
+                if (status == "loaded" or m.get("loaded", False)) and mid:
+                    # API may return just filename; match against scanned names
+                    matched = mid
+                    if mid not in models:
+                        for name in models:
+                            if name == mid or name.endswith("/" + mid):
+                                matched = name
+                                break
+                    if matched not in loaded:
+                        loaded.append(matched)
 
         self._available_models = models
         self._loaded_models = loaded
@@ -444,6 +468,25 @@ class LlamaGUI:
         else:
             self._model_status_var.set(L("no_models_available"))
             self._model_status_lbl.configure(foreground="#cc0000")
+
+    def _params_load_model(self, model_path: str):
+        """Set the active model file (before server starts)."""
+        if not model_path:
+            messagebox.showwarning(L("config_title"), L("err_no_model_selected"))
+            return
+        if not os.path.isfile(model_path):
+            messagebox.showwarning(L("config_title"), L("err_model_not_found", model_path))
+            return
+        self.config["model_path"] = model_path
+        self._model_var.set(model_path)
+        name = os.path.basename(model_path)
+        messagebox.showinfo(L("config_title"), L("model_loaded", name))
+
+    def _params_unload_model(self, model_path: str):
+        """Clear the active model file."""
+        self.config["model_path"] = ""
+        self._model_var.set("")
+        messagebox.showinfo(L("config_title"), L("model_unloaded", os.path.basename(model_path) if model_path else ""))
 
     # ── Chat ────────────────────────────────────────────────────
 
@@ -659,8 +702,12 @@ class LlamaGUI:
 
     # ── Config ──────────────────────────────────────────────────
 
+    def _sync_top_model_display(self, path: str = ""):
+        """Update the read-only top-bar model display from config or explicit value."""
+        val = path or self.config.get("model_path", "")
+        self._model_var.set(val)
+
     def _save_config(self):
-        self.config["model_path"] = self._model_var.get()
         self.config["server_port"] = self._port_var.get()
         save_config(self.config)
         messagebox.showinfo(L("config_title"), L("config_saved"))
@@ -672,6 +719,25 @@ class LlamaGUI:
             self.server.stop()
             self.server = None
         self.root.destroy()
+
+    def _force_kill_server(self):
+        """atexit safety net — kill server even if _on_close was skipped."""
+        if self.server is None or self.server.process is None:
+            return
+        pid = self.server.process.pid
+        if pid is None:
+            return
+        try:
+            import subprocess as sp
+            sp.run(["taskkill", "/F", "/T", "/PID", str(pid)],
+                   capture_output=True, timeout=10)
+        except Exception:
+            try:
+                sp.run(["powershell", "-Command",
+                        f"Stop-Process -Id {pid} -Force"],
+                       capture_output=True, timeout=10)
+            except Exception:
+                pass
 
 
 # ── Entry point ─────────────────────────────────────────────────
