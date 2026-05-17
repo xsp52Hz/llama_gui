@@ -74,6 +74,12 @@ cmake --build . --config Release
 # 或 build/bin/llama-server (Linux/macOS)
 ```
 
+#### ZAYA1 / Zyphra 模型用户注意
+
+ZAYA1 使用 CCA 卷积注意力，目前仅支持单序列处理：
+- 在 GUI 中设置**并行槽位 = 1**（否则加载模型时会崩溃）
+- 如使用 MinGW/GCC 编译的 llama-server，在「额外 PATH」中填入 GCC 运行时 DLL 目录（如 WinLibs 的 `mingw64/bin`）
+
 如需 TurboQuant / DFlash 等高级加速特性，可使用以下 fork：
 - [BeeLlama.cpp](https://github.com/Anbeeld/beellama.cpp) — 最完整，含 Windows 预编译包
 - [buun-llama-cpp](https://github.com/spiritbuun/buun-llama-cpp) — TCQ + DFlash 起源
@@ -143,7 +149,8 @@ python llama_gui.py
 
 | 分类 | 主要参数 |
 |------|----------|
-| **模型与服务器** | 服务器路径、模型文件、mmproj 投影器、监听地址 (127.0.0.1/0.0.0.0)、服务端口、API 密钥、模型目录 (Router 模式) |
+| **模型与服务器** | 服务器路径、模型文件、mmproj 投影器、监听地址 (127.0.0.1/0.0.0.0)、服务端口、API 密钥、模型目录 (Router 模式)、**额外 PATH (GCC 运行时 DLL 目录)** |
+| **自定义命令** | 启用后可完全自定义启动命令，覆盖所有参数 — 适合高级场景和特殊参数组合 |
 | **功能开关** | 启用视觉、启用思考/推理、启用工具调用、Jinja 模板 |
 | **思考/推理设置** | 推理格式 (deepseek/auto/none)、推理模式、推理预算 |
 | **采样参数** | Temperature、Top-P、Top-K、最大 Token、上下文长度 (最大 1,048,576)、GPU 层数、线程数、重复惩罚、随机种子 |

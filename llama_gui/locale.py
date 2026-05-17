@@ -124,6 +124,12 @@ STRINGS: dict[str, dict[str, str]] = {
     "sect_cache":            {"zh": "▼ 缓存与上下文",              "en": "▼ Cache & Context"},
     "sect_model_loading":    {"zh": "▼ 模型加载",                  "en": "▼ Model Loading"},
     "sect_speculative":      {"zh": "▼ 推测解码",                  "en": "▼ Speculative Decoding"},
+    "sect_command":          {"zh": "▼ 自定义命令",                  "en": "▼ Custom Command"},
+    "lbl_use_custom_cmd":    {"zh": "启用自定义命令（覆盖上述所有参数）", "en": "Use custom command (overrides all params above)"},
+    "tip_custom_cmd":        {"zh": "勾选后可直接修改下方命令行，启动时将使用自定义命令", "en": "Enables editing the command line below; custom command will be used to start the server"},
+    "params_preview_cmd":    {"zh": "刷新预览",                    "en": "Refresh Preview"},
+    "lbl_extra_path":        {"zh": "额外 PATH (GCC 运行时等):",   "en": "Extra PATH (GCC runtime etc.):"},
+    "tip_extra_path":        {"zh": "添加到 PATH 最前面的目录，用于加载额外的 DLL 运行时库。例如 WinLibs 的 mingw64/bin", "en": "Directories to prepend to PATH, for loading extra DLL runtimes (e.g. WinLibs mingw64/bin)"},
     # Parameter labels
     "lbl_server_path":       {"zh": "服务器路径:",                  "en": "Server Path:"},
     "lbl_model_path":        {"zh": "模型文件:",                    "en": "Model Path:"},

@@ -83,6 +83,15 @@ class ServerManager:
             flags |= subprocess.CREATE_NEW_PROCESS_GROUP
             flags |= subprocess.CREATE_NO_WINDOW
 
+        # Build env with extra PATH prepended (for GCC runtime DLLs etc.)
+        env = os.environ.copy()
+        extra_path = self.config.get("extra_path", "").strip()
+        if extra_path:
+            # Normalize MSYS2/Cygwin-style paths (/c/...) to Windows format (C:/...)
+            import re
+            normalized = re.sub(r'^/([a-zA-Z])/', r'\1:/', extra_path)
+            env["PATH"] = normalized + os.pathsep + env.get("PATH", "")
+
         try:
             self.process = subprocess.Popen(
                 [str(a) for a in args],
@@ -92,6 +101,7 @@ class ServerManager:
                 text=True,
                 encoding="utf-8",
                 errors="replace",
+                env=env,
             )
         except FileNotFoundError:
             self._log_lines.append(L("err_fnf_start"))
@@ -209,6 +219,15 @@ class ServerManager:
 
     def _build_args(self) -> list:
         c = self.config
+
+        # Custom command takes full precedence
+        custom = c.get("custom_cmd", "").strip()
+        if custom:
+            import shlex
+            try:
+                return shlex.split(custom)
+            except ValueError:
+                pass
 
         def s(key, default=""):
             return str(c.get(key, default))

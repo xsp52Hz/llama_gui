@@ -68,6 +68,7 @@ class ParamsTab(ttk.Frame):
         self._section_cache(p)
         self._section_model_loading(p)
         self._section_speculative(p)
+        self._section_command(p)
         self._section_buttons(p)
 
     # ── l10n helper ─────────────────────────────────────────────
@@ -313,6 +314,8 @@ class ParamsTab(ttk.Frame):
         self._combo(p, "lbl_server_host", "server_host", row,
                      ["127.0.0.1", "0.0.0.0"], "tip_server_host")
         row += 1
+        self._labeled_entry(p, "lbl_extra_path", "extra_path", row, "tip_extra_path", width=50)
+        row += 1
         self._labeled_entry(p, "lbl_api_key", "api_key", row, "tip_api_key", width=30)
 
     def _section_capabilities(self, p):
@@ -470,17 +473,111 @@ class ParamsTab(ttk.Frame):
         row += 1
         self._scale(p, "lbl_draft_p_min", "spec_draft_p_min", row, 0.0, 1.0, 0.05, "tip_draft_p_min")
 
+    def _section_command(self, p):
+        row = self._heading(p, "sect_command", 82)
+
+        # Checkbox: use custom command
+        custom_var = tk.BooleanVar(value=bool(self.config.get("custom_cmd", "")))
+        cb = ttk.Checkbutton(p, text=L("lbl_use_custom_cmd"), variable=custom_var,
+                       command=lambda: self._toggle_custom_cmd(custom_var.get()))
+        cb.grid(row=row, column=0, columnspan=4, sticky=tk.W, pady=1)
+        self._reg(cb, "lbl_use_custom_cmd")
+        ToolTip(cb, "tip_custom_cmd")
+        row += 1
+
+        # Text widget for command preview/edit
+        cmd_frame = ttk.Frame(p)
+        cmd_frame.grid(row=row, column=0, columnspan=4, sticky=tk.EW, pady=2)
+
+        self._cmd_text = tk.Text(cmd_frame, height=4, width=72, wrap=tk.WORD,
+                                 font=("Consolas", 9), state=tk.DISABLED)
+        scroll = ttk.Scrollbar(cmd_frame, command=self._cmd_text.yview)
+        self._cmd_text.configure(yscrollcommand=scroll.set)
+        self._cmd_text.pack(side=tk.LEFT, fill=tk.X, expand=True)
+        scroll.pack(side=tk.RIGHT, fill=tk.Y)
+        row += 1
+
+        # Refresh preview button
+        refresh_btn = ttk.Button(p, text=L("params_preview_cmd"),
+                                 command=self._refresh_cmd_preview, width=14)
+        refresh_btn.grid(row=row, column=0, sticky=tk.W, pady=2)
+        self._reg(refresh_btn, "params_preview_cmd")
+
+        # Store the custom var for later
+        self._custom_cmd_var = custom_var
+        self._custom_cmd_cb = cb
+
+        # Generate initial preview
+        self._refresh_cmd_preview()
+
+    def _generate_cmd_string(self) -> str:
+        """Build the full command line string from current config."""
+        from llama_gui.server_manager import ServerManager
+        dummy_mgr = ServerManager.__new__(ServerManager)
+        dummy_mgr.config = self.config
+        try:
+            args = dummy_mgr._build_args()
+        except KeyError:
+            return ""
+        import shlex
+        return " ".join(shlex.quote(str(a)) for a in args)
+
+    def _refresh_cmd_preview(self):
+        """Regenerate command preview from current config."""
+        if self._custom_cmd_var.get():
+            return  # custom mode — don't overwrite user's edits
+        cmd = self._generate_cmd_string()
+        if cmd:
+            self._set_cmd_text(cmd)
+            if not self.config.get("custom_cmd"):
+                self.config["custom_cmd"] = ""
+
+    def _toggle_custom_cmd(self, enabled: bool):
+        if enabled:
+            self._cmd_text.configure(state=tk.NORMAL)
+            # Copy current preview into editable area if empty
+            if not self._cmd_text.get("1.0", "end-1c").strip():
+                cmd = self._generate_cmd_string()
+                self._set_cmd_text(cmd)
+            self._save_custom_cmd()
+        else:
+            self.config["custom_cmd"] = ""
+            self._cmd_text.configure(state=tk.DISABLED)
+            self._refresh_cmd_preview()
+
+    def _set_cmd_text(self, text: str):
+        state = self._cmd_text.cget("state")
+        self._cmd_text.configure(state=tk.NORMAL)
+        self._cmd_text.delete("1.0", tk.END)
+        self._cmd_text.insert("1.0", text)
+        self._cmd_text.configure(state=state)
+
+    def _save_custom_cmd(self):
+        if self._custom_cmd_var.get():
+            text = self._cmd_text.get("1.0", "end-1c").strip()
+            self.config["custom_cmd"] = text
+        else:
+            self.config["custom_cmd"] = ""
+
     def _section_buttons(self, p):
         row = 85
         btn_frame = ttk.Frame(p)
         btn_frame.grid(row=row, column=0, columnspan=4, pady=(16, 0))
 
-        save_btn = ttk.Button(btn_frame, text=L("params_save"), command=self._on_save, width=14)
+        def _save_and_save():
+            self._save_custom_cmd()
+            self._on_save()
+
+        def _restart_and_save():
+            self._save_custom_cmd()
+            self._on_restart()
+
+        save_btn = ttk.Button(btn_frame, text=L("params_save"), command=_save_and_save, width=14)
         save_btn.pack(side=tk.LEFT, padx=3)
         self._reg(save_btn, "params_save")
 
         restart_btn = ttk.Button(btn_frame, text=L("params_restart"),
-                   command=self._on_restart, width=20)
+                   command=_restart_and_save, width=20)
         restart_btn.pack(side=tk.LEFT, padx=3)
         self._reg(restart_btn, "params_restart")
 

@@ -134,6 +134,10 @@ DEFAULTS = {
     # --- tools ---
     "server_tools_enabled": [],
     "system_prompt": "",
+
+    # --- advanced ---
+    "custom_cmd": "",
+    "extra_path": "",
 }
 
 # Keys that existed in the old config that map to new names
